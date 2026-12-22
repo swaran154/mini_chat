@@ -17,6 +17,7 @@ class ChatMessage {
     this.isTranslated = false,
     this.isTranslating = false,
     this.isTranslationLoaded = true,
+    this.isUnread = false,
   });
 
   /// Original English text of the message.
@@ -28,7 +29,7 @@ class ChatMessage {
   /// Identifies whether the message was sent by [MessageSender.me] or [MessageSender.other].
   final MessageSender sender;
 
-  /// Formatted time string shown below the message bubble (e.g. "10:05 AM").
+  /// Formatted time string shown below the message bubble (e.g. "9:04 AM").
   final String timestamp;
 
   /// Tracks whether the Telugu translation is currently displayed.
@@ -39,6 +40,9 @@ class ChatMessage {
 
   /// Whether [teluguText] is already stored/cached locally.
   final bool isTranslationLoaded;
+
+  /// Tracks whether an incoming message has not yet been read by the user.
+  final bool isUnread;
 
   /// Convenience getter for aligning and styling bubbles.
   bool get isMe => sender == MessageSender.me;
@@ -53,6 +57,7 @@ class ChatMessage {
     bool? isTranslated,
     bool? isTranslating,
     bool? isTranslationLoaded,
+    bool? isUnread,
   }) {
     return ChatMessage(
       englishText: englishText,
@@ -62,6 +67,39 @@ class ChatMessage {
       isTranslated: isTranslated ?? this.isTranslated,
       isTranslating: isTranslating ?? this.isTranslating,
       isTranslationLoaded: isTranslationLoaded ?? this.isTranslationLoaded,
+      isUnread: isUnread ?? this.isUnread,
+    );
+  }
+
+  /// Converts this message into a JSON-serializable map for local storage.
+  Map<String, dynamic> toJson() {
+    return {
+      'englishText': englishText,
+      'teluguText': teluguText,
+      'sender': sender.name,
+      'timestamp': timestamp,
+      'isTranslated': isTranslated,
+      'isTranslationLoaded': isTranslationLoaded,
+      'isUnread': isUnread,
+    };
+  }
+
+  /// Recreates a [ChatMessage] from a map loaded from local storage.
+  factory ChatMessage.fromJson(Map<String, dynamic> json) {
+    final String senderName = json['sender'] as String? ?? 'other';
+    final MessageSender parsedSender = senderName == MessageSender.me.name
+        ? MessageSender.me
+        : MessageSender.other;
+
+    return ChatMessage(
+      englishText: json['englishText'] as String? ?? '',
+      teluguText: json['teluguText'] as String? ?? '',
+      sender: parsedSender,
+      timestamp: json['timestamp'] as String? ?? '',
+      isTranslated: json['isTranslated'] as bool? ?? false,
+      isTranslating: false,
+      isTranslationLoaded: json['isTranslationLoaded'] as bool? ?? true,
+      isUnread: json['isUnread'] as bool? ?? false,
     );
   }
 }

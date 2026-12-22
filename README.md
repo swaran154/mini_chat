@@ -7,7 +7,9 @@ A beginner-friendly **Flutter** chat application built with clean, modular Dart 
 - **5 sample messages** rendered as rounded chat bubbles:
   - Other person (**Ravi**) aligned to the **left**
   - Current user (**Me**) aligned to the **right**
-- **Send messages** using the **Send** button or by pressing **Enter**
+- **Send messages** using the **Send** button or by pressing **Enter** (button stays disabled while input is empty or whitespace-only)
+- **Unread message counter**: displays the unread count in the AppBar (tap to mark all read, or clears automatically when you reply)
+- **Local persistence**: saves messages, read state, and cached translations across restarts via `shared_preferences`
 - **Input clearing & validation**: empty and spaces-only messages are ignored using `trim()`
 - **Auto-scrolling**: smoothly scrolls to the newest message using `ScrollController` (with `hasClients` and `mounted` guards)
 - **English ↔ Telugu translation**:
@@ -42,19 +44,20 @@ mini_chat/
 ├── lib/
 │   ├── main.dart                   # Entry point & light/dark theme setup
 │   ├── models/
-│   │   └── chat_message.dart       # ChatMessage model, MessageSender enum, time formatter
+│   │   └── chat_message.dart       # ChatMessage model, JSON serialization, time formatter
 │   ├── screens/
-│   │   └── chat_screen.dart        # Chat screen, state management, sample data, auto-scroll
+│   │   └── chat_screen.dart        # Chat screen, unread badge, persistence, auto-scroll
 │   ├── services/
+│   │   ├── message_storage.dart    # SharedPreferences JSON storage across restarts
 │   │   └── translation_service.dart # Offline phrase map + free no-key English→Telugu lookup
 │   └── widgets/
 │       ├── chat_bubble.dart        # Individual message bubble, Translate button & timestamp
-│       └── message_input.dart      # TextField, Send button, trim validation & disposal
+│       └── message_input.dart      # TextField, disabled-when-empty Send button & disposal
 ├── test/
 │   └── widget_test.dart            # Widget & service tests covering all core features
 ├── web/                            # Web platform configuration (title: Mini Chat)
 ├── analysis_options.yaml
-└── pubspec.yaml                    # flutter, material_ui, and http
+└── pubspec.yaml                    # flutter, material_ui, http, and shared_preferences
 ```
 
 ## Architecture Overview
@@ -62,11 +65,12 @@ mini_chat/
 | File | Responsibility |
 | :--- | :--- |
 | `lib/main.dart` | Launches `MiniChatApp`, manages `ThemeMode` (light/dark), and defines Material 3 themes. |
-| `lib/models/chat_message.dart` | Defines `MessageSender` (`me`, `other`), immutable `ChatMessage` model with `copyWith`, loading/cache flags, and `formatMessageTime()`. |
+| `lib/models/chat_message.dart` | Defines `MessageSender` (`me`, `other`), immutable `ChatMessage` model with `copyWith`, unread/loading/cache flags, `toJson`/`fromJson`, and `formatMessageTime()`. |
+| `lib/services/message_storage.dart` | Saves and restores chat messages as JSON using `SharedPreferences` across app restarts and browser refreshes. |
 | `lib/services/translation_service.dart` | Checks local phrase map first, then fetches free English → Telugu translation with backup & offline word-dictionary fallback. |
-| `lib/widgets/chat_bubble.dart` | Renders one message bubble aligned left/right with theme-aware colors, an internal **Translate** / **Translating...** / **Show English** button, and the timestamp underneath. |
-| `lib/widgets/message_input.dart` | Provides the text box and circular Send button, validates input with `trim()`, supports Enter submission, and disposes `TextEditingController` and `FocusNode`. |
-| `lib/screens/chat_screen.dart` | Displays the `"Chat Screen"` AppBar with theme toggle, **Ravi** contact header with green `"Online"` indicator, `ListView.builder` of messages, async translation caching, and `ScrollController` auto-scroll logic. |
+| `lib/widgets/chat_bubble.dart` | Renders one message bubble aligned left/right with theme-aware colors, an internal **Translate** / **Translating...** / **Show English** button, unread dot, and timestamp underneath. |
+| `lib/widgets/message_input.dart` | Provides the text box and circular Send button (disabled when empty or spaces-only), supports Enter submission, and disposes `TextEditingController` and `FocusNode`. |
+| `lib/screens/chat_screen.dart` | Displays the `"Chat Screen"` AppBar with unread count badge and theme toggle, **Ravi** contact header with green `"Online"` indicator, `ListView.builder` of messages, persistence, async translation caching, and `ScrollController` auto-scroll logic. |
 
 ## Prerequisites
 

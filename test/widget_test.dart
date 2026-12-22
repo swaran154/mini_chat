@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:mini_chat/main.dart';
 import 'package:mini_chat/screens/chat_screen.dart';
@@ -9,6 +10,10 @@ import 'package:mini_chat/services/translation_service.dart';
 import 'package:mini_chat/widgets/chat_bubble.dart';
 
 void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
   testWidgets('Displays header, Ravi online status, and all 5 initial messages', (
     WidgetTester tester,
   ) async {
@@ -62,6 +67,7 @@ void main() {
 
     // Send using Send button.
     await tester.enterText(inputField, 'Hello Ravi!');
+    await tester.pump();
     await tester.tap(sendButton);
     await tester.pumpAndSettle();
 
@@ -153,6 +159,7 @@ void main() {
 
     for (int i = 1; i <= 10; i++) {
       await tester.enterText(inputField, 'Message number $i');
+      await tester.pump();
       await tester.tap(sendButton);
       await tester.pumpAndSettle();
     }
@@ -217,6 +224,7 @@ void main() {
 
     // 1. Known local phrase translates instantaneously with zero network calls.
     await tester.enterText(inputField, 'Thank you!');
+    await tester.pump();
     await tester.tap(sendButton);
     await tester.pumpAndSettle();
 
@@ -227,6 +235,7 @@ void main() {
 
     // 2. Arbitrary new sentence calls the translator once and caches the result.
     await tester.enterText(inputField, 'Where are you going today?');
+    await tester.pump();
     await tester.tap(sendButton);
     await tester.pumpAndSettle();
 
@@ -299,6 +308,95 @@ void main() {
     expect(
       await offlineService.translateEnglishToTelugu('xyzqwerty'),
       TranslationService.unavailableFallback,
+    );
+  });
+
+  testWidgets('Disables Send button while input is empty or whitespace-only', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const MiniChatApp());
+
+    InkWell sendInkWell() => tester.widget<InkWell>(
+      find.ancestor(
+        of: find.byIcon(Icons.send_rounded),
+        matching: find.byType(InkWell),
+      ),
+    );
+
+    // Initially empty -> disabled.
+    expect(sendInkWell().onTap, isNull);
+
+    // Spaces only -> still disabled.
+    await tester.enterText(find.byType(TextField), '   ');
+    await tester.pump();
+    expect(sendInkWell().onTap, isNull);
+
+    // Valid text -> enabled.
+    await tester.enterText(find.byType(TextField), 'Hi Ravi');
+    await tester.pump();
+    expect(sendInkWell().onTap, isNotNull);
+
+    // After sending and clearing -> disabled again.
+    await tester.tap(find.byIcon(Icons.send_rounded));
+    await tester.pumpAndSettle();
+    expect(sendInkWell().onTap, isNull);
+  });
+
+  testWidgets('Shows unread count in AppBar and clears on tap or reply', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const MiniChatApp());
+
+    // Initially Ravi's 3 incoming messages are unread.
+    expect(find.text('3 unread'), findsOneWidget);
+
+    // Tapping the badge marks all as read.
+    await tester.tap(find.text('3 unread'));
+    await tester.pump();
+    expect(find.text('0 unread'), findsOneWidget);
+
+    // Replying on a fresh session also marks unread messages as read.
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const MiniChatApp(key: ValueKey('fresh')));
+    await tester.pumpAndSettle();
+    expect(find.text('3 unread'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), 'See you soon!');
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.send_rounded));
+    await tester.pumpAndSettle();
+    expect(find.text('0 unread'), findsOneWidget);
+  });
+
+  testWidgets('Persists messages, read state, and translations across restart', (
+    WidgetTester tester,
+  ) async {
+    // First app session: send a message and translate it.
+    await tester.pumpWidget(const MiniChatApp(key: ValueKey('session-1')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), 'Thank you!');
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.send_rounded));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Translate').last);
+    await tester.pumpAndSettle();
+    expect(find.text('ధన్యవాదాలు!'), findsOneWidget);
+    expect(find.text('0 unread'), findsOneWidget);
+
+    // Simulate closing and reopening the app with a brand-new widget tree.
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+
+    await tester.pumpWidget(const MiniChatApp(key: ValueKey('session-2')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('ధన్యవాదాలు!'), findsOneWidget);
+    expect(find.text('0 unread'), findsOneWidget);
+    expect(
+      tester.widget<ListView>(find.byType(ListView)).childrenDelegate.estimatedChildCount,
+      6,
     );
   });
 }

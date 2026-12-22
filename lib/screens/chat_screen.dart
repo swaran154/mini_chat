@@ -1,18 +1,20 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models/chat_message.dart';
+import '../services/message_storage.dart';
 import '../services/translation_service.dart';
 import '../widgets/chat_bubble.dart';
 import '../widgets/message_input.dart';
 
-/// Main chat screen holding the message list, theme toggle, translation toggle,
-/// and automatic scrolling behavior.
+/// Main chat screen holding the message list, unread count badge, persistence,
+/// theme toggle, translation toggle, and automatic scrolling behavior.
 class ChatScreen extends StatefulWidget {
   const ChatScreen({
     super.key,
     required this.isDarkMode,
     required this.onToggleTheme,
     this.translator,
+    this.storage,
   });
 
   /// Whether dark theme is currently active.
@@ -24,6 +26,9 @@ class ChatScreen extends StatefulWidget {
   /// Optional override used in tests to avoid live HTTP calls.
   final Future<String> Function(String text)? translator;
 
+  /// Optional storage override for testing persistence cleanly.
+  final MessageStorage? storage;
+
   @override
   State<ChatScreen> createState() => _ChatScreenState();
 }
@@ -31,6 +36,8 @@ class ChatScreen extends StatefulWidget {
 class _ChatScreenState extends State<ChatScreen> {
   final ScrollController _scrollController = ScrollController();
   final TranslationService _translationService = TranslationService();
+  late final MessageStorage _storage = widget.storage ?? const MessageStorage();
+  bool _hasUserChangedMessages = false;
 
   /// Stores all messages shown on screen, starting with the 5 sample messages.
   final List<ChatMessage> _messages = [
@@ -39,6 +46,7 @@ class _ChatScreenState extends State<ChatScreen> {
       teluguText: 'శుభోదయం!',
       sender: MessageSender.other,
       timestamp: '9:00 AM',
+      isUnread: true,
     ),
     const ChatMessage(
       englishText: 'How are you?',
@@ -51,12 +59,14 @@ class _ChatScreenState extends State<ChatScreen> {
       teluguText: 'నేను బాగున్నాను, ధన్యవాదాలు.',
       sender: MessageSender.other,
       timestamp: '9:02 AM',
+      isUnread: true,
     ),
     const ChatMessage(
       englishText: 'Are you coming to the meeting?',
       teluguText: 'మీరు సమావేశానికి వస్తున్నారా?',
       sender: MessageSender.other,
       timestamp: '9:03 AM',
+      isUnread: true,
     ),
     const ChatMessage(
       englishText: 'Yes, I will be there at 10.',
@@ -66,7 +76,54 @@ class _ChatScreenState extends State<ChatScreen> {
     ),
   ];
 
-  /// Adds a new message sent by "Me" and scrolls smoothly to the latest message.
+  /// Number of incoming messages currently marked unread.
+  int get _unreadCount =>
+      _messages.where((ChatMessage message) => message.isUnread).length;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSavedMessages();
+  }
+
+  /// Restores saved messages from local storage after the app restarts.
+  Future<void> _loadSavedMessages() async {
+    final List<ChatMessage>? saved = await _storage.loadMessages();
+    if (!mounted || saved == null || _hasUserChangedMessages) {
+      return;
+    }
+
+    setState(() {
+      _messages
+        ..clear()
+        ..addAll(saved);
+    });
+    _scrollToBottom();
+  }
+
+  /// Saves the current message list locally so it persists across restarts.
+  void _saveMessages() {
+    _storage.saveMessages(List<ChatMessage>.unmodifiable(_messages));
+  }
+
+  /// Marks all unread incoming messages as read.
+  void _markAllAsRead() {
+    if (_unreadCount == 0) {
+      return;
+    }
+
+    _hasUserChangedMessages = true;
+    setState(() {
+      for (int i = 0; i < _messages.length; i++) {
+        if (_messages[i].isUnread) {
+          _messages[i] = _messages[i].copyWith(isUnread: false);
+        }
+      }
+    });
+    _saveMessages();
+  }
+
+  /// Adds a new message sent by "Me", clears unread count, saves, and scrolls.
   void _addMessage(String text) {
     final String trimmedText = text.trim();
     if (trimmedText.isEmpty) {
@@ -77,7 +134,15 @@ class _ChatScreenState extends State<ChatScreen> {
     final String? instantTelugu =
         TranslationService.lookupOfflinePhrase(trimmedText);
 
+    _hasUserChangedMessages = true;
     setState(() {
+      // Replying marks any unread incoming messages as read.
+      for (int i = 0; i < _messages.length; i++) {
+        if (_messages[i].isUnread) {
+          _messages[i] = _messages[i].copyWith(isUnread: false);
+        }
+      }
+
       _messages.add(
         ChatMessage(
           englishText: trimmedText,
@@ -89,6 +154,7 @@ class _ChatScreenState extends State<ChatScreen> {
       );
     });
 
+    _saveMessages();
     _scrollToBottom();
   }
 
@@ -101,11 +167,14 @@ class _ChatScreenState extends State<ChatScreen> {
       return;
     }
 
+    _hasUserChangedMessages = true;
+
     // Already translated or cached locally: toggle immediately.
     if (current.isTranslated || current.isTranslationLoaded) {
       setState(() {
         _messages[index] = current.copyWith(isTranslated: !current.isTranslated);
       });
+      _saveMessages();
       return;
     }
 
@@ -129,6 +198,7 @@ class _ChatScreenState extends State<ChatScreen> {
         isTranslationLoaded: true,
       );
     });
+    _saveMessages();
   }
 
   /// Scrolls the message list to the bottom after the frame finishes rendering.
@@ -157,6 +227,7 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   Widget build(BuildContext context) {
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
+    final int unreadCount = _unreadCount;
     final Color outerBgColor =
         isDark ? const Color(0xFF090F11) : const Color(0xFFE5ECEA);
     final Color chatBgColor =
@@ -173,6 +244,11 @@ class _ChatScreenState extends State<ChatScreen> {
         isDark ? const Color(0xFF22C55E) : const Color(0xFF16A34A);
     final Color subtleTextColor =
         isDark ? const Color(0xFF9BB0B5) : const Color(0xFF5F6E6B);
+    final Color badgeBgColor = unreadCount > 0
+        ? (isDark ? const Color(0xFF14B8A6) : const Color(0xFF0F766E))
+        : (isDark ? const Color(0xFF26353B) : const Color(0xFFE5ECEA));
+    final Color badgeTextColor =
+        unreadCount > 0 ? Colors.white : subtleTextColor;
 
     return Scaffold(
       backgroundColor: outerBgColor,
@@ -189,10 +265,44 @@ class _ChatScreenState extends State<ChatScreen> {
           style: TextStyle(fontWeight: FontWeight.w600),
         ),
         actions: [
+          // Unread message count badge in the AppBar (tap to mark all read).
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Tooltip(
+              message: unreadCount > 0
+                  ? 'Tap to mark all messages as read'
+                  : 'All messages read',
+              child: Material(
+                color: badgeBgColor,
+                borderRadius: BorderRadius.circular(16),
+                child: InkWell(
+                  onTap: unreadCount > 0 ? _markAllAsRead : null,
+                  borderRadius: BorderRadius.circular(16),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    child: Center(
+                      child: Text(
+                        '$unreadCount unread',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: badgeTextColor,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
           IconButton(
             onPressed: widget.onToggleTheme,
-            tooltip:
-                widget.isDarkMode ? 'Switch to light theme' : 'Switch to dark theme',
+            tooltip: widget.isDarkMode
+                ? 'Switch to light theme'
+                : 'Switch to dark theme',
             icon: Icon(
               widget.isDarkMode
                   ? Icons.light_mode_rounded
