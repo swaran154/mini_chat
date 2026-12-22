@@ -1,0 +1,192 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:mini_chat/main.dart';
+import 'package:mini_chat/widgets/chat_bubble.dart';
+
+void main() {
+  testWidgets('Displays header, Ravi online status, and all 5 initial messages', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const MiniChatApp());
+
+    // Header and contact info.
+    expect(find.text('Chat Screen'), findsOneWidget);
+    expect(find.text('Ravi'), findsOneWidget);
+    expect(find.text('Online'), findsOneWidget);
+
+    // Exactly five initial chat bubbles.
+    expect(find.byType(ChatBubble), findsNWidgets(5));
+
+    // Verify all five English sample messages and timestamps.
+    expect(find.text('Good morning!'), findsOneWidget);
+    expect(find.text('How are you?'), findsOneWidget);
+    expect(find.text('I am fine, thank you.'), findsOneWidget);
+    expect(find.text('Are you coming to the meeting?'), findsOneWidget);
+    expect(find.text('Yes, I will be there at 10.'), findsOneWidget);
+
+    expect(find.text('9:00 AM'), findsOneWidget);
+    expect(find.text('9:01 AM'), findsOneWidget);
+    expect(find.text('9:02 AM'), findsOneWidget);
+    expect(find.text('9:03 AM'), findsOneWidget);
+    expect(find.text('9:04 AM'), findsOneWidget);
+
+    // Verify alignment: Ravi (other) on left, Me on right.
+    final List<Align> bubbleAlignments = tester
+        .widgetList<Align>(
+          find.descendant(
+            of: find.byType(ChatBubble),
+            matching: find.byType(Align),
+          ),
+        )
+        .toList();
+
+    expect(bubbleAlignments[0].alignment, Alignment.centerLeft);
+    expect(bubbleAlignments[1].alignment, Alignment.centerRight);
+    expect(bubbleAlignments[2].alignment, Alignment.centerLeft);
+    expect(bubbleAlignments[3].alignment, Alignment.centerLeft);
+    expect(bubbleAlignments[4].alignment, Alignment.centerRight);
+  });
+
+  testWidgets('Sends a message via Send button and Enter key, clears input', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const MiniChatApp());
+
+    final Finder inputField = find.byType(TextField);
+    final Finder sendButton = find.byIcon(Icons.send_rounded);
+
+    // Send using Send button.
+    await tester.enterText(inputField, 'Hello Ravi!');
+    await tester.tap(sendButton);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Hello Ravi!'), findsOneWidget);
+    expect(
+      tester.widget<ListView>(find.byType(ListView)).childrenDelegate.estimatedChildCount,
+      6,
+    );
+    expect(tester.widget<TextField>(inputField).controller?.text, isEmpty);
+
+    // Send using keyboard Enter / submit action.
+    await tester.enterText(inputField, '  Testing Enter key  ');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Testing Enter key'), findsOneWidget);
+    expect(
+      tester.widget<ListView>(find.byType(ListView)).childrenDelegate.estimatedChildCount,
+      7,
+    );
+  });
+
+  testWidgets('Ignores empty and spaces-only messages', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const MiniChatApp());
+
+    final Finder inputField = find.byType(TextField);
+    final Finder sendButton = find.byIcon(Icons.send_rounded);
+
+    // Empty input.
+    await tester.tap(sendButton);
+    await tester.pump();
+    expect(
+      tester.widget<ListView>(find.byType(ListView)).childrenDelegate.estimatedChildCount,
+      5,
+    );
+
+    // Spaces-only input.
+    await tester.enterText(inputField, '     ');
+    await tester.tap(sendButton);
+    await tester.pump();
+    expect(
+      tester.widget<ListView>(find.byType(ListView)).childrenDelegate.estimatedChildCount,
+      5,
+    );
+
+    // Spaces-only submitted via Enter.
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pump();
+    expect(
+      tester.widget<ListView>(find.byType(ListView)).childrenDelegate.estimatedChildCount,
+      5,
+    );
+  });
+
+  testWidgets('Toggles a message between English and Telugu', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const MiniChatApp());
+
+    // Initially shows English for the first message.
+    expect(find.text('Good morning!'), findsOneWidget);
+    expect(find.text('శుభోదయం!'), findsNothing);
+
+    // Tap Translate on the first message.
+    await tester.tap(find.text('Translate').first);
+    await tester.pump();
+
+    expect(find.text('Good morning!'), findsNothing);
+    expect(find.text('శుభోదయం!'), findsOneWidget);
+    expect(find.text('Show English'), findsOneWidget);
+
+    // Tap Show English to switch back.
+    await tester.tap(find.text('Show English').first);
+    await tester.pump();
+
+    expect(find.text('Good morning!'), findsOneWidget);
+    expect(find.text('శుభోదయం!'), findsNothing);
+  });
+
+  testWidgets('Auto-scrolls to the newest message when list overflows', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const MiniChatApp());
+
+    final Finder inputField = find.byType(TextField);
+    final Finder sendButton = find.byIcon(Icons.send_rounded);
+
+    for (int i = 1; i <= 10; i++) {
+      await tester.enterText(inputField, 'Message number $i');
+      await tester.tap(sendButton);
+      await tester.pumpAndSettle();
+    }
+
+    // Verify latest message is scrolled into view and scrollable offset moved.
+    expect(find.text('Message number 10'), findsOneWidget);
+    final ScrollableState scrollable = tester.state<ScrollableState>(
+      find.descendant(
+        of: find.byType(ListView),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    expect(scrollable.position.pixels, greaterThan(0));
+  });
+
+  testWidgets('Toggles between light and dark themes', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const MiniChatApp());
+
+    // Starts in light mode.
+    BuildContext context = tester.element(find.byType(ChatBubble).first);
+    expect(Theme.of(context).brightness, Brightness.light);
+    expect(find.byIcon(Icons.dark_mode_rounded), findsOneWidget);
+
+    // Toggle to dark mode.
+    await tester.tap(find.byIcon(Icons.dark_mode_rounded));
+    await tester.pumpAndSettle();
+
+    context = tester.element(find.byType(ChatBubble).first);
+    expect(Theme.of(context).brightness, Brightness.dark);
+    expect(find.byIcon(Icons.light_mode_rounded), findsOneWidget);
+
+    // Toggle back to light mode.
+    await tester.tap(find.byIcon(Icons.light_mode_rounded));
+    await tester.pumpAndSettle();
+
+    context = tester.element(find.byType(ChatBubble).first);
+    expect(Theme.of(context).brightness, Brightness.light);
+  });
+}
