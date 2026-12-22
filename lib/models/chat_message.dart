@@ -15,12 +15,14 @@ class ChatMessage {
     required this.sender,
     required this.timestamp,
     this.isTranslated = false,
+    this.isTranslating = false,
+    this.isTranslationLoaded = true,
   });
 
   /// Original English text of the message.
   final String englishText;
 
-  /// Locally stored Telugu translation of the message.
+  /// Locally stored or cached Telugu translation of the message.
   final String teluguText;
 
   /// Identifies whether the message was sent by [MessageSender.me] or [MessageSender.other].
@@ -32,22 +34,34 @@ class ChatMessage {
   /// Tracks whether the Telugu translation is currently displayed.
   final bool isTranslated;
 
+  /// Tracks whether a live translation request is currently in progress.
+  final bool isTranslating;
+
+  /// Whether [teluguText] is already stored/cached locally.
+  final bool isTranslationLoaded;
+
   /// Convenience getter for aligning and styling bubbles.
   bool get isMe => sender == MessageSender.me;
 
   /// Returns whichever language text should currently be shown.
-  String get displayText => isTranslated ? teluguText : englishText;
+  String get displayText =>
+      isTranslated && teluguText.isNotEmpty ? teluguText : englishText;
 
   /// Returns a copy of this message with updated fields.
   ChatMessage copyWith({
+    String? teluguText,
     bool? isTranslated,
+    bool? isTranslating,
+    bool? isTranslationLoaded,
   }) {
     return ChatMessage(
       englishText: englishText,
-      teluguText: teluguText,
+      teluguText: teluguText ?? this.teluguText,
       sender: sender,
       timestamp: timestamp,
       isTranslated: isTranslated ?? this.isTranslated,
+      isTranslating: isTranslating ?? this.isTranslating,
+      isTranslationLoaded: isTranslationLoaded ?? this.isTranslationLoaded,
     );
   }
 }

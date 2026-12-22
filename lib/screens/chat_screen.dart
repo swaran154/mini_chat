@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models/chat_message.dart';
+import '../services/translation_service.dart';
 import '../widgets/chat_bubble.dart';
 import '../widgets/message_input.dart';
 
@@ -11,6 +12,7 @@ class ChatScreen extends StatefulWidget {
     super.key,
     required this.isDarkMode,
     required this.onToggleTheme,
+    this.translator,
   });
 
   /// Whether dark theme is currently active.
@@ -19,12 +21,16 @@ class ChatScreen extends StatefulWidget {
   /// Callback passed from [MiniChatApp] to switch between light and dark themes.
   final VoidCallback onToggleTheme;
 
+  /// Optional override used in tests to avoid live HTTP calls.
+  final Future<String> Function(String text)? translator;
+
   @override
   State<ChatScreen> createState() => _ChatScreenState();
 }
 
 class _ChatScreenState extends State<ChatScreen> {
   final ScrollController _scrollController = ScrollController();
+  final TranslationService _translationService = TranslationService();
 
   /// Stores all messages shown on screen, starting with the 5 sample messages.
   final List<ChatMessage> _messages = [
@@ -60,101 +66,6 @@ class _ChatScreenState extends State<ChatScreen> {
     ),
   ];
 
-  /// Common full phrases (checked first for natural Telugu grammar).
-  static const Map<String, String> _englishToTeluguPhrases = {
-    'good morning': 'శుభోదయం',
-    'good afternoon': 'శుభ మధ్యాహ్నం',
-    'good evening': 'శుభ సాయంత్రం',
-    'good night': 'శుభ రాత్రి',
-    'how are you': 'మీరు ఎలా ఉన్నారు',
-    'i am fine': 'నేను బాగున్నాను',
-    'i am fine, thank you': 'నేను బాగున్నాను, ధన్యవాదాలు',
-    'thank you': 'ధన్యవాదాలు',
-    'thanks': 'ధన్యవాదాలు',
-    'see you tomorrow': 'రేపు కలుద్దాం',
-    'see you soon': 'త్వరలో కలుద్దాం',
-    'i am learning flutter': 'నేను ఫ్లట్టర్ నేర్చుకుంటున్నాను',
-    'i am happy': 'నేను సంతోషంగా ఉన్నాను',
-    'on my way': 'నేను వస్తున్నాను',
-    'are you coming to the meeting': 'మీరు సమావేశానికి వస్తున్నారా',
-    'yes, i will be there at 10': 'అవును, నేను 10 గంటలకు అక్కడ ఉంటాను',
-    'what are you doing': 'మీరు ఏమి చేస్తున్నారు',
-    'take care': 'జాగ్రత్తగా ఉండండి',
-    'no problem': 'పర్వాలేదు',
-  };
-
-  /// Single-word fallback lookup when no full phrase matches.
-  static const Map<String, String> _englishToTeluguWords = {
-    'hello': 'నమస్కారం',
-    'hi': 'హాయ్',
-    'good': 'మంచి',
-    'morning': 'ఉదయం',
-    'evening': 'సాయంత్రం',
-    'night': 'రాత్రి',
-    'yes': 'అవును',
-    'no': 'కాదు',
-    'ok': 'సరే',
-    'okay': 'సరే',
-    'please': 'దయచేసి',
-    'sorry': 'క్షమించండి',
-    'welcome': 'స్వాగతం',
-    'bye': 'వీడ్కోలు',
-    'today': 'ఈరోజు',
-    'tomorrow': 'రేపు',
-    'meeting': 'సమావేశం',
-    'flutter': 'ఫ్లట్టర్',
-    'happy': 'సంతోషంగా',
-    'great': 'అద్భుతం',
-    'thanks': 'ధన్యవాదాలు',
-    'you': 'మీరు',
-    'i': 'నేను',
-  };
-
-  /// Translates English text to Telugu using only local offline dictionaries.
-  String _translateToTeluguOffline(String text) {
-    final String trimmed = text.trim();
-    if (trimmed.isEmpty) {
-      return '';
-    }
-
-    // Separate trailing punctuation so "Good morning!" matches "good morning".
-    final RegExp trailingPunct = RegExp(r'([.!?]+)$');
-    final Match? punctMatch = trailingPunct.firstMatch(trimmed);
-    final String punctuation = punctMatch?.group(0) ?? '';
-    final String normalized = trimmed
-        .replaceAll(trailingPunct, '')
-        .trim()
-        .toLowerCase();
-
-    // 1. Check exact phrase match first.
-    final String? phraseMatch = _englishToTeluguPhrases[normalized];
-    if (phraseMatch != null) {
-      return '$phraseMatch$punctuation';
-    }
-
-    // 2. Otherwise translate matching words from the local word dictionary.
-    final List<String> words = normalized.split(RegExp(r'\s+'));
-    int matchedCount = 0;
-
-    final List<String> translatedWords = words.map((String word) {
-      final String cleanWord = word.replaceAll(RegExp(r'[^\w]'), '');
-      final String? wordMatch = _englishToTeluguWords[cleanWord];
-      if (wordMatch != null) {
-        matchedCount++;
-        return wordMatch;
-      }
-      return word;
-    }).toList();
-
-    if (matchedCount > 0) {
-      return '${translatedWords.join(' ')}$punctuation';
-    }
-
-    // 3. Honest fallback when nothing is in the local dictionary.
-    return 'స్థానిక అనువాదం అందుబాటులో లేదు\n'
-        '(Offline translation not stored for this message)';
-  }
-
   /// Adds a new message sent by "Me" and scrolls smoothly to the latest message.
   void _addMessage(String text) {
     final String trimmedText = text.trim();
@@ -162,13 +73,18 @@ class _ChatScreenState extends State<ChatScreen> {
       return;
     }
 
+    // Check the local phrase map first so common messages translate instantly offline.
+    final String? instantTelugu =
+        TranslationService.lookupOfflinePhrase(trimmedText);
+
     setState(() {
       _messages.add(
         ChatMessage(
           englishText: trimmedText,
-          teluguText: _translateToTeluguOffline(trimmedText),
+          teluguText: instantTelugu ?? '',
           sender: MessageSender.me,
           timestamp: formatMessageTime(DateTime.now()),
+          isTranslationLoaded: instantTelugu != null,
         ),
       );
     });
@@ -176,11 +92,42 @@ class _ChatScreenState extends State<ChatScreen> {
     _scrollToBottom();
   }
 
-  /// Toggles a single message between its English text and Telugu translation.
-  void _toggleTranslation(int index) {
+  /// Toggles a message between English and Telugu.
+  /// Sample and cached messages switch immediately; new messages fetch a free
+  /// live translation once and cache it locally for future toggles.
+  Future<void> _toggleTranslation(int index) async {
+    final ChatMessage current = _messages[index];
+    if (current.isTranslating) {
+      return;
+    }
+
+    // Already translated or cached locally: toggle immediately.
+    if (current.isTranslated || current.isTranslationLoaded) {
+      setState(() {
+        _messages[index] = current.copyWith(isTranslated: !current.isTranslated);
+      });
+      return;
+    }
+
     setState(() {
-      final ChatMessage current = _messages[index];
-      _messages[index] = current.copyWith(isTranslated: !current.isTranslated);
+      _messages[index] = current.copyWith(isTranslating: true);
+    });
+
+    final Future<String> Function(String) translateFn =
+        widget.translator ?? _translationService.translateEnglishToTelugu;
+    final String translated = await translateFn(current.englishText);
+
+    if (!mounted || index >= _messages.length) {
+      return;
+    }
+
+    setState(() {
+      _messages[index] = _messages[index].copyWith(
+        teluguText: translated,
+        isTranslated: true,
+        isTranslating: false,
+        isTranslationLoaded: true,
+      );
     });
   }
 

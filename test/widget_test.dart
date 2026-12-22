@@ -1,7 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:mini_chat/main.dart';
+import 'package:mini_chat/screens/chat_screen.dart';
+import 'package:mini_chat/services/translation_service.dart';
 import 'package:mini_chat/widgets/chat_bubble.dart';
 
 void main() {
@@ -190,15 +194,28 @@ void main() {
     expect(Theme.of(context).brightness, Brightness.light);
   });
 
-  testWidgets('Translates newly sent messages using local offline dictionary', (
+  testWidgets('Translates newly sent messages using offline phrase cache and free translator', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(const MiniChatApp());
+    int networkCalls = 0;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ChatScreen(
+          isDarkMode: false,
+          onToggleTheme: () {},
+          translator: (String text) async {
+            networkCalls++;
+            return 'ఈరోజు ఎక్కడికి వెళ్తున్నావు?';
+          },
+        ),
+      ),
+    );
 
     final Finder inputField = find.byType(TextField);
     final Finder sendButton = find.byIcon(Icons.send_rounded);
 
-    // 1. Exact phrase match with punctuation.
+    // 1. Known local phrase translates instantaneously with zero network calls.
     await tester.enterText(inputField, 'Thank you!');
     await tester.tap(sendButton);
     await tester.pumpAndSettle();
@@ -206,33 +223,79 @@ void main() {
     await tester.tap(find.text('Translate').last);
     await tester.pump();
     expect(find.text('ధన్యవాదాలు!'), findsOneWidget);
+    expect(networkCalls, 0);
 
+    // 2. Arbitrary new sentence calls the translator once and caches the result.
+    await tester.enterText(inputField, 'Where are you going today?');
+    await tester.tap(sendButton);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Translate').last);
+    await tester.pumpAndSettle();
+    expect(find.text('ఈరోజు ఎక్కడికి వెళ్తున్నావు?'), findsOneWidget);
+    expect(networkCalls, 1);
+
+    // Toggle back to English and to Telugu again: uses cached translation.
     await tester.tap(find.text('Show English').last);
     await tester.pump();
-    expect(find.text('Thank you!'), findsOneWidget);
-
-    // 2. Word-by-word dictionary match.
-    await tester.enterText(inputField, 'Meeting today?');
-    await tester.tap(sendButton);
-    await tester.pumpAndSettle();
+    expect(find.text('Where are you going today?'), findsOneWidget);
 
     await tester.tap(find.text('Translate').last);
     await tester.pump();
-    expect(find.text('సమావేశం ఈరోజు?'), findsOneWidget);
+    expect(find.text('ఈరోజు ఎక్కడికి వెళ్తున్నావు?'), findsOneWidget);
+    expect(networkCalls, 1);
+  });
 
-    // 3. Unknown text fallback.
-    await tester.enterText(inputField, 'xyzqwerty');
-    await tester.tap(sendButton);
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('Translate').last);
-    await tester.pump();
+  test('TranslationService supports Google GTX, MyMemory backup, and offline fallbacks', () async {
+    // 1. Google GTX multi-segment response.
+    final TranslationService gtxService = TranslationService(
+      client: MockClient((http.Request request) async {
+        expect(request.url.host, 'translate.googleapis.com');
+        return http.Response(
+          '[[["హలో! ","Hello! ",null,null,3],["ఎలా ఉన్నారు?","How are you?",null,null,3]]]',
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }),
+    );
     expect(
-      find.text(
-        'స్థానిక అనువాదం అందుబాటులో లేదు\n'
-        '(Offline translation not stored for this message)',
-      ),
-      findsOneWidget,
+      await gtxService.translateEnglishToTelugu('Hello! How are you?'),
+      'హలో! ఎలా ఉన్నారు?',
+    );
+
+    // 2. Falls back to MyMemory when Google GTX fails.
+    final TranslationService myMemoryService = TranslationService(
+      client: MockClient((http.Request request) async {
+        if (request.url.host == 'translate.googleapis.com') {
+          return http.Response('error', 500);
+        }
+        return http.Response(
+          '{"responseStatus":200,"responseData":{"translatedText":"మీరు ఎక్కడ ఉన్నారు?"}}',
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }),
+    );
+    expect(
+      await myMemoryService.translateEnglishToTelugu('Where are you?'),
+      'మీరు ఎక్కడ ఉన్నారు?',
+    );
+
+    // 3. Falls back to local word dictionary when both endpoints fail.
+    final TranslationService offlineService = TranslationService(
+      client: MockClient((http.Request request) async {
+        return http.Response('offline', 503);
+      }),
+    );
+    expect(
+      await offlineService.translateEnglishToTelugu('Meeting today?'),
+      'సమావేశం ఈరోజు?',
+    );
+
+    // 4. Returns honest unavailable fallback for unknown offline text.
+    expect(
+      await offlineService.translateEnglishToTelugu('xyzqwerty'),
+      TranslationService.unavailableFallback,
     );
   });
 }

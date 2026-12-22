@@ -105,7 +105,7 @@ class ChatBubble extends StatelessWidget {
                       color: translateBgColor,
                       borderRadius: BorderRadius.circular(10),
                       child: InkWell(
-                        onTap: onToggleTranslate,
+                        onTap: message.isTranslating ? null : onToggleTranslate,
                         borderRadius: BorderRadius.circular(10),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
@@ -115,16 +115,28 @@ class ChatBubble extends StatelessWidget {
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(
-                                Icons.translate,
-                                size: 13,
-                                color: accentColor,
-                              ),
+                              if (message.isTranslating)
+                                SizedBox(
+                                  width: 12,
+                                  height: 12,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 1.8,
+                                    color: accentColor,
+                                  ),
+                                )
+                              else
+                                Icon(
+                                  Icons.translate,
+                                  size: 13,
+                                  color: accentColor,
+                                ),
                               const SizedBox(width: 4),
                               Text(
-                                message.isTranslated
-                                    ? 'Show English'
-                                    : 'Translate',
+                                message.isTranslating
+                                    ? 'Translating...'
+                                    : (message.isTranslated
+                                        ? 'Show English'
+                                        : 'Translate'),
                                 style: TextStyle(
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.w600,

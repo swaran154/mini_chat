@@ -1,6 +1,6 @@
 # Mini Chat
 
-A beginner-friendly, offline **Flutter** chat application built with clean, modular Dart code and built-in Material widgets only (no Firebase, no external APIs, and no third-party translation packages).
+A beginner-friendly **Flutter** chat application built with clean, modular Dart code, built-in Material widgets, and free no-API-key English ↔ Telugu translation for newly sent messages.
 
 ## Features
 
@@ -10,7 +10,9 @@ A beginner-friendly, offline **Flutter** chat application built with clean, modu
 - **Send messages** using the **Send** button or by pressing **Enter**
 - **Input clearing & validation**: empty and spaces-only messages are ignored using `trim()`
 - **Auto-scrolling**: smoothly scrolls to the newest message using `ScrollController` (with `hasClients` and `mounted` guards)
-- **Offline English ↔ Telugu translation**: each bubble includes a **Translate** / **Show English** button backed strictly by locally stored data
+- **English ↔ Telugu translation**:
+  - The 5 sample messages always use locally stored Telugu text (instant & offline)
+  - Newly sent custom messages check a local phrase map first, then call free no-key translation endpoints (with caching and offline fallback)
 - **Timestamps**: sample timestamps for initial messages and local current time for newly sent messages
 - **Light & Dark theme toggle**: switch themes directly from the AppBar with readable contrast in both modes
 - **Responsive layout**: full-width on Android phones and centered with a comfortable max width on Chrome/desktop screens
@@ -26,7 +28,7 @@ A beginner-friendly, offline **Flutter** chat application built with clean, modu
 | Ravi | Left | Are you coming to the meeting? | మీరు సమావేశానికి వస్తున్నారా? | 9:03 AM |
 | Me | Right | Yes, I will be there at 10. | అవును, నేను 10 గంటలకు అక్కడ ఉంటాను. | 9:04 AM |
 
-> Newly sent custom messages stay completely offline. Tapping **Translate** on them toggles to a local offline notice (`స్థానిక అనువాదం అందుబాటులో లేదు`) and back to the original message.
+> **Free live translation for new messages:** `lib/services/translation_service.dart` uses the local offline phrase dictionary first, then tries free no-key web endpoints (`translate.googleapis.com` GTX endpoint with `api.mymemory.translated.net` as backup), and falls back to an offline word dictionary if unreachable. Note: the unofficial GTX endpoint is best suited for personal/demo apps; production apps should use an official translation API.
 
 ## Project Structure
 
@@ -43,14 +45,16 @@ mini_chat/
 │   │   └── chat_message.dart       # ChatMessage model, MessageSender enum, time formatter
 │   ├── screens/
 │   │   └── chat_screen.dart        # Chat screen, state management, sample data, auto-scroll
+│   ├── services/
+│   │   └── translation_service.dart # Offline phrase map + free no-key English→Telugu lookup
 │   └── widgets/
 │       ├── chat_bubble.dart        # Individual message bubble, Translate button & timestamp
 │       └── message_input.dart      # TextField, Send button, trim validation & disposal
 ├── test/
-│   └── widget_test.dart            # Widget tests covering all core features
+│   └── widget_test.dart            # Widget & service tests covering all core features
 ├── web/                            # Web platform configuration (title: Mini Chat)
 ├── analysis_options.yaml
-└── pubspec.yaml                    # Built-in flutter & material_ui dependencies only
+└── pubspec.yaml                    # flutter, material_ui, and http
 ```
 
 ## Architecture Overview
@@ -58,10 +62,11 @@ mini_chat/
 | File | Responsibility |
 | :--- | :--- |
 | `lib/main.dart` | Launches `MiniChatApp`, manages `ThemeMode` (light/dark), and defines Material 3 themes. |
-| `lib/models/chat_message.dart` | Defines `MessageSender` (`me`, `other`), immutable `ChatMessage` model with `copyWith`, and `formatMessageTime()`. |
-| `lib/widgets/chat_bubble.dart` | Renders one message bubble aligned left/right with theme-aware colors, an internal **Translate** / **Show English** button, and the timestamp underneath. |
+| `lib/models/chat_message.dart` | Defines `MessageSender` (`me`, `other`), immutable `ChatMessage` model with `copyWith`, loading/cache flags, and `formatMessageTime()`. |
+| `lib/services/translation_service.dart` | Checks local phrase map first, then fetches free English → Telugu translation with backup & offline word-dictionary fallback. |
+| `lib/widgets/chat_bubble.dart` | Renders one message bubble aligned left/right with theme-aware colors, an internal **Translate** / **Translating...** / **Show English** button, and the timestamp underneath. |
 | `lib/widgets/message_input.dart` | Provides the text box and circular Send button, validates input with `trim()`, supports Enter submission, and disposes `TextEditingController` and `FocusNode`. |
-| `lib/screens/chat_screen.dart` | Displays the `"Chat Screen"` AppBar with theme toggle, **Ravi** contact header with green `"Online"` indicator, `ListView.builder` of messages, and `ScrollController` auto-scroll logic. |
+| `lib/screens/chat_screen.dart` | Displays the `"Chat Screen"` AppBar with theme toggle, **Ravi** contact header with green `"Online"` indicator, `ListView.builder` of messages, async translation caching, and `ScrollController` auto-scroll logic. |
 
 ## Prerequisites
 

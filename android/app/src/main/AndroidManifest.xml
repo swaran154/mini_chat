@@ -1,4 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Allows free live translation for newly sent custom messages in release Android builds. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+
     <application
         android:label="Mini Chat"
         android:name="${applicationName}"
