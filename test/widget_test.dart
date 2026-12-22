@@ -246,29 +246,13 @@ void main() {
     expect(networkCalls, 1);
   });
 
-  test('TranslationService supports Google GTX, MyMemory backup, and offline fallbacks', () async {
-    // 1. Google GTX multi-segment response.
-    final TranslationService gtxService = TranslationService(
-      client: MockClient((http.Request request) async {
-        expect(request.url.host, 'translate.googleapis.com');
-        return http.Response(
-          '[[["హలో! ","Hello! ",null,null,3],["ఎలా ఉన్నారు?","How are you?",null,null,3]]]',
-          200,
-          headers: {'content-type': 'application/json; charset=utf-8'},
-        );
-      }),
-    );
-    expect(
-      await gtxService.translateEnglishToTelugu('Hello! How are you?'),
-      'హలో! ఎలా ఉన్నారు?',
-    );
-
-    // 2. Falls back to MyMemory when Google GTX fails.
+  test('TranslationService uses MyMemory primary, Google GTX backup, and offline fallbacks', () async {
+    // 1. Primary MyMemory API response.
     final TranslationService myMemoryService = TranslationService(
       client: MockClient((http.Request request) async {
-        if (request.url.host == 'translate.googleapis.com') {
-          return http.Response('error', 500);
-        }
+        expect(request.url.host, 'api.mymemory.translated.net');
+        expect(request.url.queryParameters['q'], 'Where are you?');
+        expect(request.url.queryParameters['langpair'], 'en|te');
         return http.Response(
           '{"responseStatus":200,"responseData":{"translatedText":"మీరు ఎక్కడ ఉన్నారు?"}}',
           200,
@@ -279,6 +263,25 @@ void main() {
     expect(
       await myMemoryService.translateEnglishToTelugu('Where are you?'),
       'మీరు ఎక్కడ ఉన్నారు?',
+    );
+
+    // 2. Falls back to Google GTX when MyMemory hits rate limit (429).
+    final TranslationService fallbackService = TranslationService(
+      client: MockClient((http.Request request) async {
+        if (request.url.host == 'api.mymemory.translated.net') {
+          return http.Response('rate limited', 429);
+        }
+        expect(request.url.host, 'translate.googleapis.com');
+        return http.Response(
+          '[[["హలో! ","Hello! ",null,null,3],["ఎలా ఉన్నారు?","How are you?",null,null,3]]]',
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }),
+    );
+    expect(
+      await fallbackService.translateEnglishToTelugu('Hello! How are you?'),
+      'హలో! ఎలా ఉన్నారు?',
     );
 
     // 3. Falls back to local word dictionary when both endpoints fail.

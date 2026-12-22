@@ -102,16 +102,16 @@ class TranslationService {
     final bool shouldClose = _client == null;
 
     try {
-      // 2. Free public Google Translate endpoint (no API key, CORS enabled).
-      final String? gtxResult = await _fetchFromGoogleGtx(client, trimmed);
-      if (gtxResult != null && gtxResult.isNotEmpty) {
-        return gtxResult;
-      }
-
-      // 3. Free backup MyMemory API (no API key, CORS enabled).
+      // 2. Primary: MyMemory free API (https://api.mymemory.translated.net/get?q=<message>&langpair=en|te).
       final String? myMemoryResult = await _fetchFromMyMemory(client, trimmed);
       if (myMemoryResult != null && myMemoryResult.isNotEmpty) {
         return myMemoryResult;
+      }
+
+      // 3. Backup: free public Google Translate GTX endpoint if MyMemory is rate-limited.
+      final String? gtxResult = await _fetchFromGoogleGtx(client, trimmed);
+      if (gtxResult != null && gtxResult.isNotEmpty) {
+        return gtxResult;
       }
     } finally {
       if (shouldClose) {
@@ -128,7 +128,57 @@ class TranslationService {
     return unavailableFallback;
   }
 
-  /// Calls the free public Google Translate GTX endpoint.
+  /// Optional MyMemory API key passed securely at build time via:
+  /// `--dart-define=MYMEMORY_API_KEY=your_key`
+  static const String _myMemoryApiKey =
+      String.fromEnvironment('MYMEMORY_API_KEY');
+
+  /// Calls the free MyMemory translation API:
+  /// `https://api.mymemory.translated.net/get?q=<message>&langpair=en|te`
+  Future<String?> _fetchFromMyMemory(http.Client client, String text) async {
+    try {
+      final Map<String, String> queryParams = {
+        'q': text,
+        'langpair': 'en|te',
+        if (_myMemoryApiKey.isNotEmpty) 'key': _myMemoryApiKey,
+      };
+
+      final Uri uri = Uri.https(
+        'api.mymemory.translated.net',
+        '/get',
+        queryParams,
+      );
+
+      final http.Response response =
+          await client.get(uri).timeout(const Duration(seconds: 6));
+
+      if (response.statusCode != 200) {
+        return null;
+      }
+
+      final Object? decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      if (decoded is! Map<String, dynamic>) {
+        return null;
+      }
+
+      if (decoded['responseStatus'] != 200 || decoded['quotaFinished'] == true) {
+        return null;
+      }
+
+      final Object? responseData = decoded['responseData'];
+      if (responseData is Map<String, dynamic>) {
+        final Object? translated = responseData['translatedText'];
+        if (translated is String && translated.trim().isNotEmpty) {
+          return translated.trim();
+        }
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Backup: calls the free public Google Translate GTX endpoint.
   /// Note: This is an unofficial endpoint best suited for demos and free apps.
   Future<String?> _fetchFromGoogleGtx(http.Client client, String text) async {
     try {
@@ -165,48 +215,6 @@ class TranslationService {
 
       final String translated = buffer.toString().trim();
       return translated.isEmpty ? null : translated;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  /// Calls the free MyMemory translation API as a backup.
-  Future<String?> _fetchFromMyMemory(http.Client client, String text) async {
-    try {
-      final Uri uri = Uri.https(
-        'api.mymemory.translated.net',
-        '/get',
-        {
-          'q': text,
-          'langpair': 'en|te',
-        },
-      );
-
-      final http.Response response =
-          await client.get(uri).timeout(const Duration(seconds: 6));
-
-      if (response.statusCode != 200) {
-        return null;
-      }
-
-      final Object? decoded = jsonDecode(utf8.decode(response.bodyBytes));
-      if (decoded is! Map<String, dynamic>) {
-        return null;
-      }
-
-      final Object? responseStatus = decoded['responseStatus'];
-      if (responseStatus != 200) {
-        return null;
-      }
-
-      final Object? responseData = decoded['responseData'];
-      if (responseData is Map<String, dynamic>) {
-        final Object? translated = responseData['translatedText'];
-        if (translated is String && translated.trim().isNotEmpty) {
-          return translated.trim();
-        }
-      }
-      return null;
     } catch (_) {
       return null;
     }

@@ -28,7 +28,7 @@ A beginner-friendly **Flutter** chat application built with clean, modular Dart 
 | Ravi | Left | Are you coming to the meeting? | మీరు సమావేశానికి వస్తున్నారా? | 9:03 AM |
 | Me | Right | Yes, I will be there at 10. | అవును, నేను 10 గంటలకు అక్కడ ఉంటాను. | 9:04 AM |
 
-> **Free live translation for new messages:** `lib/services/translation_service.dart` uses the local offline phrase dictionary first, then tries free no-key web endpoints (`translate.googleapis.com` GTX endpoint with `api.mymemory.translated.net` as backup), and falls back to an offline word dictionary if unreachable. Note: the unofficial GTX endpoint is best suited for personal/demo apps; production apps should use an official translation API.
+> **Free live translation for new messages:** `lib/services/translation_service.dart` checks the local offline phrase dictionary first, then calls **MyMemory** (`https://api.mymemory.translated.net/get?q=<message>&langpair=en|te`) as the primary API (with optional `--dart-define=MYMEMORY_API_KEY=your_key` if you register a key for higher daily quota), falls back to the free `translate.googleapis.com` GTX endpoint if rate-limited, and finally falls back to an offline word dictionary if unreachable.
 
 ## Project Structure
 
