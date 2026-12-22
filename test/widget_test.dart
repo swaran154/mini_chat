@@ -189,4 +189,50 @@ void main() {
     context = tester.element(find.byType(ChatBubble).first);
     expect(Theme.of(context).brightness, Brightness.light);
   });
+
+  testWidgets('Translates newly sent messages using local offline dictionary', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const MiniChatApp());
+
+    final Finder inputField = find.byType(TextField);
+    final Finder sendButton = find.byIcon(Icons.send_rounded);
+
+    // 1. Exact phrase match with punctuation.
+    await tester.enterText(inputField, 'Thank you!');
+    await tester.tap(sendButton);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Translate').last);
+    await tester.pump();
+    expect(find.text('ధన్యవాదాలు!'), findsOneWidget);
+
+    await tester.tap(find.text('Show English').last);
+    await tester.pump();
+    expect(find.text('Thank you!'), findsOneWidget);
+
+    // 2. Word-by-word dictionary match.
+    await tester.enterText(inputField, 'Meeting today?');
+    await tester.tap(sendButton);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Translate').last);
+    await tester.pump();
+    expect(find.text('సమావేశం ఈరోజు?'), findsOneWidget);
+
+    // 3. Unknown text fallback.
+    await tester.enterText(inputField, 'xyzqwerty');
+    await tester.tap(sendButton);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Translate').last);
+    await tester.pump();
+    expect(
+      find.text(
+        'స్థానిక అనువాదం అందుబాటులో లేదు\n'
+        '(Offline translation not stored for this message)',
+      ),
+      findsOneWidget,
+    );
+  });
 }

@@ -60,6 +60,101 @@ class _ChatScreenState extends State<ChatScreen> {
     ),
   ];
 
+  /// Common full phrases (checked first for natural Telugu grammar).
+  static const Map<String, String> _englishToTeluguPhrases = {
+    'good morning': 'శుభోదయం',
+    'good afternoon': 'శుభ మధ్యాహ్నం',
+    'good evening': 'శుభ సాయంత్రం',
+    'good night': 'శుభ రాత్రి',
+    'how are you': 'మీరు ఎలా ఉన్నారు',
+    'i am fine': 'నేను బాగున్నాను',
+    'i am fine, thank you': 'నేను బాగున్నాను, ధన్యవాదాలు',
+    'thank you': 'ధన్యవాదాలు',
+    'thanks': 'ధన్యవాదాలు',
+    'see you tomorrow': 'రేపు కలుద్దాం',
+    'see you soon': 'త్వరలో కలుద్దాం',
+    'i am learning flutter': 'నేను ఫ్లట్టర్ నేర్చుకుంటున్నాను',
+    'i am happy': 'నేను సంతోషంగా ఉన్నాను',
+    'on my way': 'నేను వస్తున్నాను',
+    'are you coming to the meeting': 'మీరు సమావేశానికి వస్తున్నారా',
+    'yes, i will be there at 10': 'అవును, నేను 10 గంటలకు అక్కడ ఉంటాను',
+    'what are you doing': 'మీరు ఏమి చేస్తున్నారు',
+    'take care': 'జాగ్రత్తగా ఉండండి',
+    'no problem': 'పర్వాలేదు',
+  };
+
+  /// Single-word fallback lookup when no full phrase matches.
+  static const Map<String, String> _englishToTeluguWords = {
+    'hello': 'నమస్కారం',
+    'hi': 'హాయ్',
+    'good': 'మంచి',
+    'morning': 'ఉదయం',
+    'evening': 'సాయంత్రం',
+    'night': 'రాత్రి',
+    'yes': 'అవును',
+    'no': 'కాదు',
+    'ok': 'సరే',
+    'okay': 'సరే',
+    'please': 'దయచేసి',
+    'sorry': 'క్షమించండి',
+    'welcome': 'స్వాగతం',
+    'bye': 'వీడ్కోలు',
+    'today': 'ఈరోజు',
+    'tomorrow': 'రేపు',
+    'meeting': 'సమావేశం',
+    'flutter': 'ఫ్లట్టర్',
+    'happy': 'సంతోషంగా',
+    'great': 'అద్భుతం',
+    'thanks': 'ధన్యవాదాలు',
+    'you': 'మీరు',
+    'i': 'నేను',
+  };
+
+  /// Translates English text to Telugu using only local offline dictionaries.
+  String _translateToTeluguOffline(String text) {
+    final String trimmed = text.trim();
+    if (trimmed.isEmpty) {
+      return '';
+    }
+
+    // Separate trailing punctuation so "Good morning!" matches "good morning".
+    final RegExp trailingPunct = RegExp(r'([.!?]+)$');
+    final Match? punctMatch = trailingPunct.firstMatch(trimmed);
+    final String punctuation = punctMatch?.group(0) ?? '';
+    final String normalized = trimmed
+        .replaceAll(trailingPunct, '')
+        .trim()
+        .toLowerCase();
+
+    // 1. Check exact phrase match first.
+    final String? phraseMatch = _englishToTeluguPhrases[normalized];
+    if (phraseMatch != null) {
+      return '$phraseMatch$punctuation';
+    }
+
+    // 2. Otherwise translate matching words from the local word dictionary.
+    final List<String> words = normalized.split(RegExp(r'\s+'));
+    int matchedCount = 0;
+
+    final List<String> translatedWords = words.map((String word) {
+      final String cleanWord = word.replaceAll(RegExp(r'[^\w]'), '');
+      final String? wordMatch = _englishToTeluguWords[cleanWord];
+      if (wordMatch != null) {
+        matchedCount++;
+        return wordMatch;
+      }
+      return word;
+    }).toList();
+
+    if (matchedCount > 0) {
+      return '${translatedWords.join(' ')}$punctuation';
+    }
+
+    // 3. Honest fallback when nothing is in the local dictionary.
+    return 'స్థానిక అనువాదం అందుబాటులో లేదు\n'
+        '(Offline translation not stored for this message)';
+  }
+
   /// Adds a new message sent by "Me" and scrolls smoothly to the latest message.
   void _addMessage(String text) {
     final String trimmedText = text.trim();
@@ -71,9 +166,7 @@ class _ChatScreenState extends State<ChatScreen> {
       _messages.add(
         ChatMessage(
           englishText: trimmedText,
-          // No external APIs are used, so new messages show a local fallback notice.
-          teluguText:
-              'స్థానిక అనువాదం అందుబాటులో లేదు\n(Offline translation not stored for this message)',
+          teluguText: _translateToTeluguOffline(trimmedText),
           sender: MessageSender.me,
           timestamp: formatMessageTime(DateTime.now()),
         ),
